@@ -1,1 +1,1 @@
-# PowerGuard
+# PPowerGuard Android app
