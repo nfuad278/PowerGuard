@@ -57,7 +57,7 @@ class MainActivity : Activity() {
   status=TextView(this).apply { textSize=16f; setPadding(0,24,0,0); text=if(prefs.getBoolean("running",false)) "Monitoring was previously enabled. Tap START to resume." else "Not monitoring" }; layout.addView(status)
   layout.addView(TextView(this).apply { text="EVENT LOG"; textSize=18f; setPadding(0,24,0,8) })
   layout.addView(Button(this).apply { text="REFRESH LOG"; setOnClickListener { refreshLog() } })
-  logView=TextView(this).apply { textSize=13f; setPadding(8,8,8,8); textIsSelectable=true }; layout.addView(ScrollView(this).apply { addView(logView); layoutParams=LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,420) }); refreshLog()
+  logView=TextView(this).apply { textSize=13f; setPadding(8,8,8,8); setTextIsSelectable(true) }; layout.addView(ScrollView(this).apply { addView(logView); layoutParams=LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,420) }); refreshLog()
   layout.addView(TextView(this).apply { text="Checks every 5 seconds. If ANY selected device fails 3 consecutive checks, the siren sounds. It stops when ALL selected devices respond again. Mute silences the siren but monitoring continues."; textSize=13f; setPadding(0,24,0,0) })
   setContentView(ScrollView(this).apply { addView(layout) })
  }
