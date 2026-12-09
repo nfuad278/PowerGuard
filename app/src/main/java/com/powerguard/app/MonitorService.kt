@@ -18,6 +18,7 @@ class MonitorService : Service() {
  private val executor=Executors.newSingleThreadExecutor()
  private val handler=Handler(Looper.getMainLooper())
  private val failureCounts=IntArray(3)
+ private val isDown=BooleanArray(3)
  private var alarmActive=false
  private var muted=false
  private var tone:ToneGenerator?=null
@@ -51,16 +52,17 @@ class MonitorService : Service() {
       val failed=mutableListOf<String>(); val recovered=mutableListOf<String>()
       for((index,result) in results) {
        val(host,ok)=result
-       if(ok) { if(failureCounts[index]>=3) recovered.add(host); failureCounts[index]=0 }
-       else { failureCounts[index]++; if(failureCounts[index]==3) failed.add(host) }
+       val deviceName=prefs.getString("name_${index}","Device ${index+1}") ?: "Device ${index+1}"
+       if(ok) { if(isDown[index]) { recovered.add("$deviceName ($host)"); logEvent("$deviceName ($host) is BACK ONLINE") }; isDown[index]=false; failureCounts[index]=0 }
+       else { failureCounts[index]++; if(failureCounts[index]==3) { failed.add("$deviceName ($host)"); isDown[index]=true; logEvent("$deviceName ($host) is DOWN — 3 checks failed") } }
       }
       val anyFailed=results.any { !it.second.second && failureCounts[it.first]>=3 }
       val allHealthy=results.all { it.second.second }
-      if(failed.isNotEmpty()) sendEvent("Device unreachable: ${failed.joinToString()}")
+      if(failed.isNotEmpty()) { sendEvent("Device unreachable: ${failed.joinToString()}"); logEvent("SIREN TRIGGERED — ${failed.joinToString()}") }
       if(recovered.isNotEmpty()) sendEvent("Connection restored: ${recovered.joinToString()}")
       if(anyFailed) startAlarm()
       if(allHealthy && alarmActive) stopAlarm()
-      val summary=results.joinToString { (index,pair) -> "Device ${index+1}: ${if(pair.second) "OK" else "failed (${failureCounts[index]})"}" }
+      val summary=results.joinToString { (index,pair) -> val deviceName=prefs.getString("name_${index}","Device ${index+1}") ?: "Device ${index+1}"; "$deviceName: ${if(pair.second) "ONLINE" else "checking (${failureCounts[index]}/3)"}" }
       updateNotification(summary)
      }
      handler.postDelayed(this,5000)
@@ -71,8 +73,8 @@ class MonitorService : Service() {
  override fun onCreate() { super.onCreate(); createChannel(); startForeground(NOTIFICATION_ID,notification("Starting monitor")) }
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
   when(intent?.action) {
-   ACTION_MUTE->{muted=true;stopAlarm();sendEvent("Siren muted; monitoring continues")}
-   ACTION_START->{monitoring=true;failureCounts.fill(0);muted=false;handler.removeCallbacks(checkTask);handler.post(checkTask)}
+   ACTION_MUTE->{muted=true;stopAlarm();sendEvent("Siren muted; monitoring continues");logEvent("SIREN MUTED — monitoring continues")}
+   ACTION_START->{monitoring=true;failureCounts.fill(0);isDown.fill(false);muted=false;logEvent("Monitoring started");handler.removeCallbacks(checkTask);handler.post(checkTask)}
    ACTION_TEST->{muted=false;startAlarm();handler.postDelayed({stopAlarm();if(!monitoring)stopSelf()},5000)}
   }
   return START_STICKY
@@ -89,6 +91,7 @@ class MonitorService : Service() {
   handler.removeCallbacks(alarmLoop);alarmLoop.run()
  }
  private fun stopAlarm() { alarmActive=false;handler.removeCallbacks(alarmLoop);try { tone?.stopTone();tone?.release() } catch(_:Exception) {};tone=null }
+ private fun logEvent(message:String) { val prefs=getSharedPreferences("powerguard",MODE_PRIVATE); val stamp=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.getDefault()).format(java.util.Date()); val old=prefs.getString("event_log","") ?: ""; val lines=(old.lines().filter { it.isNotBlank() }+ "[$stamp] $message").takeLast(150); prefs.edit().putString("event_log",lines.joinToString("\n")).apply() }
  private fun sendEvent(message:String) { getSystemService(NotificationManager::class.java).notify((System.currentTimeMillis()%100000).toInt(),notification(message)) }
  private fun notification(text:String)=NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("PowerGuard").setContentText(text).setOngoing(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
  private fun updateNotification(text:String) { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID,notification(text)) }
