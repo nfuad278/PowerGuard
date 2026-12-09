@@ -15,6 +15,8 @@ import androidx.core.content.ContextCompat
 class MainActivity : Activity() {
  private val prefs by lazy { getSharedPreferences("powerguard", MODE_PRIVATE) }
  private val hosts = mutableListOf<EditText>()
+ private val deviceNames = mutableListOf<EditText>()
+ private lateinit var logView: TextView
  private val enabled = mutableListOf<CheckBox>()
  private lateinit var port: EditText
  private lateinit var status: TextView
@@ -30,8 +32,9 @@ class MainActivity : Activity() {
   for(i in 0..2) {
    val row=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,8,0,8) }
    val check=CheckBox(this).apply { text="Monitor device ${i+1}"; isChecked=prefs.getBoolean("ip_enabled_${i}",i==0) }
+   val name=EditText(this).apply { hint="Device name ${i+1} (e.g. Main Power System)"; setSingleLine(); setText(prefs.getString("name_${i}","Device ${i+1}")) }
    val field=EditText(this).apply { hint="IP / hostname ${i+1} (e.g. 192.168.1.100)"; setSingleLine(); setText(prefs.getString("ip_${i}",if(i==0) oldHost else "")) }
-   enabled.add(check); hosts.add(field); row.addView(check); row.addView(field); layout.addView(row)
+   enabled.add(check); deviceNames.add(name); hosts.add(field); row.addView(check); row.addView(name); row.addView(field); layout.addView(row)
   }
   layout.addView(TextView(this).apply { text="TCP port used by the devices"; setPadding(0,12,0,8) })
   port=EditText(this).apply { hint="Example: 80"; inputType=InputType.TYPE_CLASS_NUMBER; setSingleLine(); setText(prefs.getInt("port",80).toString()) }; layout.addView(port)
@@ -52,9 +55,14 @@ class MainActivity : Activity() {
   layout.addView(Button(this).apply { text="MUTE SIREN"; setOnClickListener { startService(Intent(this@MainActivity,MonitorService::class.java).setAction(MonitorService.ACTION_MUTE)) } })
   layout.addView(Button(this).apply { text="STOP MONITORING"; setOnClickListener { stopService(Intent(this@MainActivity,MonitorService::class.java)); prefs.edit().putBoolean("running",false).apply(); status.text="Monitoring stopped" } })
   status=TextView(this).apply { textSize=16f; setPadding(0,24,0,0); text=if(prefs.getBoolean("running",false)) "Monitoring was previously enabled. Tap START to resume." else "Not monitoring" }; layout.addView(status)
+  layout.addView(TextView(this).apply { text="EVENT LOG"; textSize=18f; setPadding(0,24,0,8) })
+  layout.addView(Button(this).apply { text="REFRESH LOG"; setOnClickListener { refreshLog() } })
+  logView=TextView(this).apply { textSize=13f; setPadding(8,8,8,8); textIsSelectable=true }; layout.addView(ScrollView(this).apply { addView(logView); layoutParams=LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,420) }); refreshLog()
   layout.addView(TextView(this).apply { text="Checks every 5 seconds. If ANY selected device fails 3 consecutive checks, the siren sounds. It stops when ALL selected devices respond again. Mute silences the siren but monitoring continues."; textSize=13f; setPadding(0,24,0,0) })
   setContentView(ScrollView(this).apply { addView(layout) })
  }
+ override fun onResume() { super.onResume(); if(::logView.isInitialized) refreshLog() }
+ private fun refreshLog() { if(!::logView.isInitialized) return; val entries=prefs.getString("event_log","") ?: ""; logView.text=if(entries.isBlank()) "No events recorded yet." else entries; }
  private fun startMonitoring() {
   val selected=enabled.indices.filter { enabled[it].isChecked }
   if(selected.isEmpty()) { Toast.makeText(this,"Select at least one device to monitor",Toast.LENGTH_LONG).show(); return }
@@ -62,10 +70,10 @@ class MainActivity : Activity() {
   val p=port.text.toString().toIntOrNull()
   if(p==null || p !in 1..65535) { Toast.makeText(this,"Enter a valid TCP port",Toast.LENGTH_LONG).show(); return }
   val edit=prefs.edit().putInt("port",p).putInt("siren",sirenPicker.selectedItemPosition).putBoolean("running",true)
-  for(i in 0..2) { edit.putString("ip_${i}",hosts[i].text.toString().trim()); edit.putBoolean("ip_enabled_${i}",enabled[i].isChecked) }
+  for(i in 0..2) { edit.putString("name_${i}",deviceNames[i].text.toString().trim().ifBlank { "Device ${i+1}" }); edit.putString("ip_${i}",hosts[i].text.toString().trim()); edit.putBoolean("ip_enabled_${i}",enabled[i].isChecked) }
   edit.apply()
   val intent=Intent(this,MonitorService::class.java).setAction(MonitorService.ACTION_START)
   if(Build.VERSION.SDK_INT>=26) ContextCompat.startForegroundService(this,intent) else startService(intent)
-  status.text="Monitoring ${selected.size} device(s)"; Toast.makeText(this,"PowerGuard monitoring started",Toast.LENGTH_SHORT).show()
+  status.text="Monitoring ${selected.size} device(s)"; refreshLog(); Toast.makeText(this,"PowerGuard monitoring started",Toast.LENGTH_SHORT).show()
  }
 }
