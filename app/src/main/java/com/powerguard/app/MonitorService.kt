@@ -30,6 +30,7 @@ class MonitorService : Service() {
     private var tone: ToneGenerator? = null
     private var lastState: Boolean? = null
     private var toneStep = 0
+    private var monitoring = false
 
     private val alarmLoop = object : Runnable {
         override fun run() {
@@ -85,6 +86,7 @@ class MonitorService : Service() {
         when (intent?.action) {
             ACTION_MUTE -> { muted = true; stopAlarm(); sendEvent("Siren muted; monitoring continues") }
             ACTION_START -> {
+                monitoring = true
                 failures = 0
                 muted = false
                 handler.removeCallbacks(checkTask)
@@ -93,7 +95,7 @@ class MonitorService : Service() {
             ACTION_TEST -> {
                 muted = false
                 startAlarm()
-                handler.postDelayed({ stopAlarm(); stopSelf() }, 5000)
+                handler.postDelayed({ stopAlarm(); if (!monitoring) stopSelf() }, 5000)
             }
         }
         return START_STICKY
